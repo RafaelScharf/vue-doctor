@@ -1,0 +1,153 @@
+name: "Vue Doctor"
+description: "Scan Vue codebases for security, performance, correctness, dead code, and architecture issues"
+branding:
+  icon: "activity"
+  color: "green"
+
+inputs:
+  directory:
+    description: "Project directory to scan"
+    default: "."
+  verbose:
+    description: "Show every diagnostic"
+    default: "true"
+  project:
+    description: "Workspace project(s) to scan by package name or relative path"
+    required: false
+  diff:
+    description: "Base branch for diff mode. Only files changed vs this branch are scanned."
+    required: false
+  github-token:
+    description: "GitHub token for posting or updating PR comments"
+    required: false
+  fail-on:
+    description: "Exit with error code on diagnostics: error, warning, none"
+    default: "error"
+  offline:
+    description: "Calculate score locally"
+    default: "true"
+  node-version:
+    description: "Node.js version to use"
+    default: "22"
+
+outputs:
+  score:
+    description: "Health score (0-100)"
+    value: ${{ steps.score.outputs.score }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - if: ${{ inputs.diff != '' && github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        DIFF_BASE: ${{ inputs.diff }}
+        HEAD_REF: ${{ github.head_ref }}
+      run: |
+        case "$DIFF_BASE" in
+          -*) echo "::error::diff input cannot start with -"; exit 1 ;;
+        esac
+        case "$HEAD_REF" in
+          -*) echo "::error::head_ref cannot start with -"; exit 1 ;;
+        esac
+        git fetch origin "$DIFF_BASE" && git branch -f "$DIFF_BASE" FETCH_HEAD 2>/dev/null || true
+        git checkout "$HEAD_REF" 2>/dev/null || true
+
+    - shell: bash
+      env:
+        NO_COLOR: "1"
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_VERBOSE: ${{ inputs.verbose }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_OFFLINE: ${{ inputs.offline }}
+        RUNNER_TEMP: ${{ runner.temp }}
+        GITHUB_RUN_ID: ${{ github.run_id }}
+      run: |
+        FLAGS=("--fail-on" "$INPUT_FAIL_ON")
+        if [ "$INPUT_VERBOSE" = "true" ]; then FLAGS+=("--verbose"); fi
+        if [ -n "$INPUT_PROJECT" ]; then FLAGS+=("--project" "$INPUT_PROJECT"); fi
+        if [ -n "$INPUT_DIFF" ]; then FLAGS+=("--diff" "$INPUT_DIFF"); fi
+        if [ "$INPUT_OFFLINE" = "true" ]; then FLAGS+=("--offline"); fi
+
+        OUTPUT_FILE="${RUNNER_TEMP:-/tmp}/vue-doctor-output-${GITHUB_RUN_ID:-$$}.txt"
+        echo "VUE_DOCTOR_OUTPUT_FILE=$OUTPUT_FILE" >> "$GITHUB_ENV"
+
+        set +e
+        if [ -n "$INPUT_GITHUB_TOKEN" ]; then
+          npx -y vue-doctor@latest "$INPUT_DIRECTORY" "${FLAGS[@]}" | tee "$OUTPUT_FILE"
+          STATUS=${PIPESTATUS[0]}
+        else
+          npx -y vue-doctor@latest "$INPUT_DIRECTORY" "${FLAGS[@]}"
+          STATUS=$?
+        fi
+        set -e
+
+        echo "VUE_DOCTOR_EXIT_CODE=$STATUS" >> "$GITHUB_ENV"
+        exit 0
+
+    - id: score
+      if: always()
+      shell: bash
+      env:
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_OFFLINE: ${{ inputs.offline }}
+      run: |
+        SCORE_ARGS=("$INPUT_DIRECTORY" "--score" "--fail-on" "none")
+        if [ "$INPUT_OFFLINE" = "true" ]; then SCORE_ARGS+=("--offline"); fi
+        SCORE=$(npx -y vue-doctor@latest "${SCORE_ARGS[@]}" 2>/dev/null | tail -1 | tr -d '[:space:]') || true
+        if [[ -n "$SCORE" && "$SCORE" =~ ^[0-9]+$ ]]; then
+          echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: ${{ always() && inputs.github-token != '' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      env:
+        VUE_DOCTOR_OUTPUT_FILE: ${{ env.VUE_DOCTOR_OUTPUT_FILE }}
+        VUE_DOCTOR_SCORE: ${{ steps.score.outputs.score }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require("fs");
+          const outputPath = process.env.VUE_DOCTOR_OUTPUT_FILE;
+          if (!outputPath || !fs.existsSync(outputPath)) return;
+
+          const output = fs.readFileSync(outputPath, "utf8").trim();
+          if (!output) return;
+
+          const score = process.env.VUE_DOCTOR_SCORE;
+          const scoreLine = score && /^[0-9]+$/.test(score) ? `**Score:** \`${score}\` / 100\n\n` : "";
+          const marker = "<!-- vue-doctor-report -->";
+          const fence = "````";
+          const body = `${marker}\n## Vue Doctor\n\n${scoreLine}${fence}\n${output}\n${fence}`;
+
+          const { data: comments } = await github.rest.issues.listComments({
+            ...context.repo,
+            issue_number: context.issue.number,
+          });
+          const previous = comments.find((comment) => comment.body?.startsWith(marker));
+          if (previous) {
+            await github.rest.issues.updateComment({
+              ...context.repo,
+              comment_id: previous.id,
+              body,
+            });
+          } else {
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+          }
+
+    - if: always()
+      shell: bash
+      env:
+        VUE_DOCTOR_EXIT_CODE: ${{ env.VUE_DOCTOR_EXIT_CODE }}
+      run: exit "${VUE_DOCTOR_EXIT_CODE:-0}"

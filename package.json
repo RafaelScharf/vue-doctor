@@ -1,0 +1,77 @@
+{
+  "name": "vue-doctor",
+  "version": "0.1.0",
+  "description": "Diagnose Vue codebases for security, performance, correctness, dead code, and architecture issues",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/RafaelScharf/vue-doctor#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RafaelScharf/vue-doctor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RafaelScharf/vue-doctor/issues"
+  },
+  "keywords": [
+    "vue",
+    "nuxt",
+    "vite",
+    "eslint",
+    "code-quality",
+    "static-analysis",
+    "ai-agents",
+    "dead-code"
+  ],
+  "bin": {
+    "vue-doctor": "./bin/vue-doctor.js"
+  },
+  "files": [
+    "bin/**",
+    "dist/**",
+    "action.yml"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./api": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./eslint-plugin": {
+      "types": "./dist/eslint-plugin.d.ts",
+      "default": "./dist/eslint-plugin.js"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build",
+    "dev": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@typescript-eslint/parser": "^8.48.0",
+    "commander": "^14.0.3",
+    "eslint": "^9.39.1",
+    "eslint-plugin-vue": "^10.6.2",
+    "knip": "^6.10.0",
+    "minimatch": "^10.1.1",
+    "picocolors": "^1.1.1",
+    "vue-eslint-parser": "^10.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.0",
+    "vitest": "^4.0.15"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "packageManager": "npm@10.9.7"
+}
