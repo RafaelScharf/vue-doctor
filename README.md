@@ -12,6 +12,12 @@ Run this at your Vue project root:
 npx -y vue-doctor@latest .
 ```
 
+### See It In Action
+
+<video src="./assets/vue-doctor-demo.mp4" controls muted playsinline></video>
+
+[Watch the demo](./assets/vue-doctor-demo.mp4)
+
 You will get a score, issue summary, and the highest-signal diagnostics by default. Use `--verbose` to print every finding.
 
 Score labels:
